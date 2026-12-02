@@ -10,7 +10,10 @@
 // status: waiting -> reading -> converting -> checking -> done
 //         (or error / cancelled)
 
+import { explainStartFailure } from './diagnose.js';
+
 const workerUrl = new URL('../worker.js', import.meta.url);
+const appFolder = new URL('../../', import.meta.url);
 
 export class ConversionQueue {
   #waiting = [];
@@ -108,8 +111,16 @@ export class ConversionQueue {
     worker.addEventListener('message', (event) => this.#onMessage(event.data));
     worker.addEventListener('error', (event) => {
       event.preventDefault();
-      this.#fail('internal', `The converter could not start (${event.message || 'unknown error'}).`);
-      this.#stopWorker();
+      const pending = this.#pending;
+      this.#worker?.terminate();
+      this.#worker = null;
+      if (event.message) {
+        // The worker ran but crashed: the browser tells us how.
+        this.#failIf(pending, 'internal', `The converter stopped (${event.message}).`);
+        return;
+      }
+      // The worker never started (a file failed to load): find out which.
+      explainStartFailure(appFolder).then((message) => this.#failIf(pending, 'cannot-start', message));
     });
     worker.addEventListener('messageerror', () => this.#fail('internal', 'A message from the converter was damaged.'));
     this.#worker = worker;
@@ -134,6 +145,12 @@ export class ConversionQueue {
     if (!pending) return;
     this.#pending = null;
     pending.reject(codedError(code, message));
+  }
+
+  // Fails `pending` only if it is still the conversion in progress (the
+  // user may have cancelled it while the start failure was being checked).
+  #failIf(pending, code, message) {
+    if (pending && this.#pending === pending) this.#fail(code, message);
   }
 
   // Terminating the worker is the only sure way to stop a conversion midway.

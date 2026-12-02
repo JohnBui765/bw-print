@@ -16,7 +16,7 @@
 
 importScripts('./precache-manifest.js'); // defines self.PRECACHE = { hash, files }
 
-const VERSION = '24fb982bc37f'; // written by `npm run precache`
+const VERSION = '5fcc5282f1db'; // written by `npm run precache`
 const PREFIX = 'bwprint-';
 const CACHE = PREFIX + 'static-' + VERSION;
 

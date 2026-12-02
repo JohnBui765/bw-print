@@ -2,7 +2,7 @@
 // The files the service worker (sw.js) stores for offline use, and a hash of
 // their contents that must match the VERSION line in sw.js.
 self.PRECACHE = {
-  hash: '24fb982bc37f',
+  hash: '5fcc5282f1db',
   files: [
     './',
     'css/app.css',
@@ -32,6 +32,7 @@ self.PRECACHE = {
     'js/engine/rules.js',
     'js/engine/tokenizer.js',
     'js/ui/converter.js',
+    'js/ui/diagnose.js',
     'js/ui/dom.js',
     'js/ui/filelist.js',
     'js/ui/format.js',

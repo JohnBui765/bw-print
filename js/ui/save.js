@@ -11,10 +11,16 @@
 import { uniqueNames, zipName } from './format.js';
 
 let fflate = null;
+let fflateMissing = false;
 
 // Loads fflate ahead of time, so zipping can happen inside the tap itself.
+// If its file is missing on the server, zipping reports that instead of the
+// page throwing an uncaught error.
 export function preloadZip() {
-  if (!fflate) import('../../vendor/fflate/fflate.esm.js').then((module) => { fflate = module; });
+  if (fflate || fflateMissing) return;
+  import('../../vendor/fflate/fflate.esm.js')
+    .then((module) => { fflate = module; })
+    .catch(() => { fflateMissing = true; });
 }
 
 // True when this browser can share files of this type (Safari on iPhone
@@ -53,6 +59,7 @@ export function downloadBytes(bytes, name, type) {
 // Packs [{ name, bytes }] into a zip. PDFs are already compressed, so the zip
 // only stores them (level 0), which is fast even on a phone.
 export function zipFiles(files) {
+  if (fflateMissing) throw new Error('The zip tool could not be loaded (vendor/fflate is missing on the server).');
   if (!fflate) throw new Error('The zip tool is still loading. Try again in a moment.');
   const names = uniqueNames(files.map((file) => file.name));
   const entries = {};

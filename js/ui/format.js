@@ -77,6 +77,8 @@ export function errorText(error) {
       return 'This file isn’t a PDF that BW Print can read.';
     case 'cancelled':
       return 'Cancelled';
+    case 'cannot-start':
+      return error.message; // already says what to do (see diagnose.js)
     default:
       return `Something went wrong inside the converter: ${error.message ?? 'unknown error'}`;
   }
