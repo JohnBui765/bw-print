@@ -90,3 +90,4 @@ test('sanitiseSettings keeps valid values and repairs the rest', () => {
   assert.equal(settings.scanDarkness, 1);
   assert.equal(sanitiseSettings({ scanDarkness: '0.25' }).scanDarkness, 0.25);
 });
+

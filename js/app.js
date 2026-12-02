@@ -13,7 +13,7 @@ import { FileList } from './ui/filelist.js';
 import { checksFailed, errorText, outputName, scanNote, variantStatusText } from './ui/format.js';
 import { setUpInstallButton, setUpInstallTip } from './ui/install.js';
 import { loadPdfjs } from './ui/pdfjs.js';
-import { canShareType, downloadBytes, preloadZip, shareBytes, zipFiles } from './ui/save.js';
+import { downloadBytes, preloadZip, zipFiles } from './ui/save.js';
 import { isFresh, newVariant, saveAllState, settingsKey, variantFor } from './ui/schedule.js';
 import { defaultSettings, loadSettings, sanitiseSettings, saveSettings } from './ui/settings.js';
 import { startServiceWorker } from './ui/update.js';
@@ -32,11 +32,6 @@ const state = {
 };
 let nextId = 1;
 let shownEntryId = null;
-
-const share = {
-  pdf: canShareType('application/pdf', 'test.pdf'),
-  zip: canShareType('application/zip', 'test.zip'),
-};
 
 const converter = new Converter({
   getEntries: () => state.entries,
@@ -181,7 +176,7 @@ function updateSettings(changes) {
 
 // ---------------------------------------------------------------- saving
 
-// Called straight from a tap: nothing is awaited before share() or the download.
+// Save: downloads the file on screen in the filter on screen.
 function saveCurrent() {
   const entry = currentEntry();
   const variant = variantFor(state.filter);
@@ -189,26 +184,27 @@ function saveCurrent() {
   const result = entry.variants[variant];
   if (!isFresh(result, currentKey())) return;
   const name = outputName(entry.name, variant);
-  if (share.pdf) shareBytes(result.bytes, name, 'application/pdf');
-  else downloadBytes(result.bytes, name, 'application/pdf');
+  downloadBytes(result.bytes, name, 'application/pdf');
 }
 
+// Save all: downloads one zip. If some files still need converting (or
+// updating after a settings change), they are done first and the zip
+// downloads by itself when they are ready: one click either way.
 function saveAll() {
   const variant = variantFor(state.filter);
   const status = saveAllState(state.entries, state.filter, currentKey());
   if (!variant) return;
   if (!status.ready) {
-    // Some files need converting (or updating) first; the button says so.
     state.saveAllWanted = true;
     render();
     converter.run();
     return;
   }
+  state.saveAllWanted = false;
   try {
     const files = status.entries.map((entry) => ({ name: outputName(entry.name, variant), bytes: entry.variants[variant].bytes }));
     const zip = zipFiles(files);
-    if (share.zip) shareBytes(zip.bytes, zip.name, 'application/zip');
-    else downloadBytes(zip.bytes, zip.name, 'application/zip');
+    downloadBytes(zip.bytes, zip.name, 'application/zip');
   } catch (error) {
     alert(error.message);
   }
@@ -300,13 +296,14 @@ function renderBottomBar(entry, key) {
 
   const variant = variantFor(state.filter);
   const save = byId('save-button');
-  save.textContent = share.pdf ? 'Save or print…' : 'Save';
+  save.textContent = 'Save';
   save.disabled = !entry || !variant || !isFresh(entry.variants[variant], key);
 
   const saveAllButton = byId('save-all-button');
   saveAllButton.hidden = state.entries.length < 2;
   const status = saveAllState(state.entries, state.filter, key);
   const preparing = state.saveAllWanted && !status.ready && status.waiting > 0;
+  if (state.saveAllWanted && status.ready) queueMicrotask(saveAll); // the files it waited for are ready
   saveAllButton.textContent = preparing ? `Preparing… (${status.waiting} to go)` : 'Save all';
   saveAllButton.disabled = !variant || preparing || status.entries.length === 0;
 }

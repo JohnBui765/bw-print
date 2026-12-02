@@ -198,7 +198,7 @@ Agreed with Two in session 2: the screen works like the iPhone scanner's filter 
 - **Bottom bar:** filters **Original · B&W · Greyscale** (B&W is the default; B&W is the Photocopy-safe preset, Greyscale the Greyscale-only preset), the **Lighter ↔ Darker** slider (`scanDarkness`, for scanned and photographed pages), **Save** (`<name>_BW.pdf` or `<name>_Greyscale.pdf`) and **Save all** (a zip, two or more files).
 - **Instant switching:** each file is converted to B&W first, then Greyscale in the background. Order of work: the file and filter on screen, its other filter, then new files. After a settings change, only the file on screen is redone at once; others when viewed or saved.
 - **Checks run silently;** only a failure shows one warning line. **Details** (a dialog) holds the report, the photocopy view and the remaining settings: emphasis, minimum line width, image contrast.
-- **Save:** iPhone uses `navigator.share({ files })`; laptop a download. Save all on iOS may need a second tap when results were out of date (sharing must start straight from a tap).
+- **Save:** a plain download, because BW Print is a desktop app (Two, session 2). Save all downloads one zip with a single click; files that still need converting are done first and the zip downloads by itself. No share sheet.
 - **Install:** an "Install app" button when the browser offers it (Chrome/Edge on a laptop), and the Add to Home Screen tip on iOS.
 - The colour-by-colour palette panel was dropped (session 2); charts will get automatic patterns in M3 instead.
 - **Later, the labels tool for scans:** tap a spot and type a label that repeats a key's words. It is stamped as text with an embedded font and listed in the report.
@@ -215,7 +215,6 @@ Agreed with Two in session 2: the screen works like the iPhone scanner's filter 
 - **iPhone:**
   - There are no file handlers or share target, so Two opens the app and picks files.
   - Run the engine in a module Web Worker. Images need no canvas (colour-space swap); OffscreenCanvas, with a main-thread canvas as fallback, is only for the raster fallback (M4).
-  - `navigator.share` only works straight from a tap: the File is prepared before the tap, and nothing is awaited before `share()`.
   - Keep every canvas at or below 16 megapixels and release memory between files.
   - Show a tip to Add to Home Screen, because offline storage is only reliable when installed.
 
