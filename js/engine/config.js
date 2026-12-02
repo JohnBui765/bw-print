@@ -11,7 +11,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   textDarkness: 0.7, // Greyscale only: text lighter than 60% black becomes this dark
   minLineWidth: 0.5, // thinnest line we let through, in points
   emphasis: 'bold', // how formerly coloured text stands out: 'bold', 'underline' or 'off'
-  imageContrast: 0.3, // 0 = plain greyscale, 1 = strong S-curve
+  imageContrast: 0.3, // 0 = plain greyscale, 1 = strong S-curve (photos in digital pages)
+  scanDarkness: 0.5, // scanned and photographed pages: 0 = lighter, 1 = darker ink ("Lighter <-> Darker")
   fallbackDpi: 300, // resolution of the raster fallback (M4)
 });
 
@@ -34,6 +35,7 @@ export const ROLES = Object.freeze({
   barMaxThickness: 6, // a thicker bar (an accent border, a progress bar)...
   barMinAspect: 10, // ...counts as a line when it is at least this many times longer
   highlightMinAspect: 1.5, // highlights are wider than tall (round badges are not highlights)
+  headingSizeRatio: 1.15, // text at least this much larger than the body text is a heading
   boxTextAreaShare: 0.015, // a fill with text on it and more than 1.5% of the page is a box
   boxWideShare: 0.4, // a rectangle wider (or taller) than 40% of the page is a box
   boxAreaShare: 0.03, // a rectangle covering more than 3% of the page is a box

@@ -22,7 +22,7 @@ import {
 } from '../../vendor/pdf-lib/pdf-lib.esm.min.js';
 import { dict, name, pdfString } from './tokenizer.js';
 
-export { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream };
+export { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream };
 
 // Follows a reference to the object it points at.
 export function resolve(context, value) {

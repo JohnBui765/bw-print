@@ -24,6 +24,9 @@ const libraries = [
     files: [
       ['legacy/build/pdf.min.mjs', 'pdfjs/pdf.min.mjs'],
       ['legacy/build/pdf.worker.min.mjs', 'pdfjs/pdf.worker.min.mjs'],
+      // Pure-JavaScript JPEG and JBIG2/CCITT decoders: the engine uses them to
+      // read the pixels of scanned and photographed pages (in the worker and in Node).
+      ['legacy/image_decoders/pdf.image_decoders.min.mjs', 'pdfjs/pdf.image_decoders.min.mjs'],
       ['cmaps', 'pdfjs/cmaps'],
       ['standard_fonts', 'pdfjs/standard_fonts'],
       ['iccs', 'pdfjs/iccs'],

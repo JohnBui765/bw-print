@@ -36,7 +36,17 @@ export function assignRoles(records, pageBox) {
     record.role = roleOf(record, { page, chartColours, stripes });
   }
   for (const text of texts) text.backdrop = backdropOf(text, records);
+  markHeadings(texts);
   return records;
+}
+
+// Headings are text clearly larger than the page's body text (the most common
+// size, measured as the median height of the page's text runs).
+function markHeadings(texts) {
+  if (texts.length === 0) return;
+  const heights = texts.map((text) => text.fontHeight).sort((a, b) => a - b);
+  const body = heights[Math.floor(heights.length / 2)];
+  for (const text of texts) text.isHeading = text.fontHeight >= ROLES.headingSizeRatio * body;
 }
 
 // ---------------------------------------------------------------- the decision

@@ -26,7 +26,9 @@
 //   settings: { ...the settings used },
 //   pageCount: 2,
 //   pages: [{ page: 1, width, height, converted: true,
+//             kind: 'digital' | 'scan',     // scan: a photographed or scanned page (one big picture)
 //             counts: { text, box, line, mark, chart, highlight, stripe, background, image, invisible } }],
+//   scan: { pages, cleaned },               // scanned pages found, and those made crisp black and white
 //   checks: {
 //     structure: { ok, inputPages, outputPages, sizesMatch, orderMatch },
 //     text: { ok: null, status: 'pending', pages: [] },  // compareText() fills this in
@@ -44,7 +46,9 @@ import { analyseContent } from './analyse.js';
 import { DEFAULT_SETTINGS, EMPHASIS_MODES, PRESETS } from './config.js';
 import { isWhite, luminance, onWhite, toHex } from './colour.js';
 import { IDENTITY } from './geometry.js';
-import { GreySpaces, convertImages, convertShadings } from './images.js';
+import { GreySpaces, convertImages, convertShadings, levelsTone } from './images.js';
+import { decodeImageLuma } from './decode.js';
+import { SCAN, cleanScan, cleanScanGrey, dpiOf, pngUpRows, scanPictures } from './scan.js';
 import { createCaches, currentRgb } from './interpreter.js';
 import {
   PDFDict, PDFName, PDFStream, getName, pageBox, pageContentBytes, pageResources, refKey, replaceStreamData,
@@ -57,6 +61,13 @@ import { serialize, tokenize } from './tokenizer.js';
 import { auditDocument } from '../check/audit.js';
 
 export const ENGINE_VERSION = '0.2.0';
+
+// A cache the app's worker keeps for the file being edited, so moving the
+// Lighter/Darker slider does not decode every scanned page again. Pass it as
+// hooks.cache; start a new one for a different file.
+export function createScanCache() {
+  return { images: new Map(), bytes: 0 };
+}
 
 export class EngineError extends Error {
   constructor(code, message) {
@@ -87,6 +98,7 @@ export function normaliseSettings(settings = {}) {
     minLineWidth: number(merged.minLineWidth, DEFAULT_SETTINGS.minLineWidth, 0.1, 3),
     emphasis: EMPHASIS_MODES.includes(merged.emphasis) ? merged.emphasis : DEFAULT_SETTINGS.emphasis,
     imageContrast: number(merged.imageContrast, DEFAULT_SETTINGS.imageContrast, 0, 1),
+    scanDarkness: number(merged.scanDarkness, DEFAULT_SETTINGS.scanDarkness, 0, 1),
     fallbackDpi: number(merged.fallbackDpi, DEFAULT_SETTINGS.fallbackDpi, 72, 600),
   };
 }
@@ -105,6 +117,7 @@ export async function convert(inputBytes, settings = {}, hooks = {}) {
   const done = { forms: new Set(), type3: new Set() };
 
   const imageResult = convertImages(context, greySpaces);
+  const scanState = { originals: imageResult.originalSpaces, cache: hooks.cache ?? null, done: new Set(), cleaned: 0 };
   if (options.preset === 'greyscale') convertShadings(context, greySpaces);
   if (imageResult.skipped.length > 0) {
     warnings.push({ page: null, code: 'image-left', message: `${imageResult.skipped.length} image(s) use a colour space that was left as it is (Lab or JPEG 2000).` });
@@ -115,10 +128,11 @@ export async function convert(inputBytes, settings = {}, hooks = {}) {
   for (let index = 0; index < pages.length; index += 1) {
     if (hooks.isCancelled?.()) throw new EngineError('cancelled', 'Conversion cancelled.');
     const pageNumber = index + 1;
-    const pageReport = { page: pageNumber, ...inputSizes[index], converted: false, counts: {} };
+    const pageReport = { page: pageNumber, ...inputSizes[index], converted: false, kind: 'digital', counts: {} };
     try {
-      const result = convertPage({ context, pageNode: pages[index].node, options, caches, greySpaces, done, palette });
+      const result = convertPage({ context, pageNode: pages[index].node, options, caches, greySpaces, done, palette, scanState });
       pageReport.converted = true;
+      pageReport.kind = result.kind;
       pageReport.counts = result.counts;
       paintedImages += result.counts.image ?? 0;
       for (const message of result.warnings) warnings.push({ page: pageNumber, ...message });
@@ -154,6 +168,7 @@ export async function convert(inputBytes, settings = {}, hooks = {}) {
       warnings,
       palette: summarisePalette(palette, options.preset),
       images: { painted: paintedImages, converted: imageResult.converted, colour: imageResult.colour },
+      scan: { pages: pageReports.filter((page) => page.kind === 'scan').length, cleaned: scanState.cleaned },
     },
   };
 }
@@ -177,7 +192,7 @@ function sizeOf(page) {
 
 // ---------------------------------------------------------------- one page
 
-function convertPage({ context, pageNode, options, caches, greySpaces, done, palette }) {
+function convertPage({ context, pageNode, options, caches, greySpaces, done, palette, scanState }) {
   const resources = pageResources(context, pageNode);
   const box = pageBox(context, pageNode);
   const ops = tokenize(pageContentBytes(context, pageNode));
@@ -185,6 +200,11 @@ function convertPage({ context, pageNode, options, caches, greySpaces, done, pal
   // Pass 1 and 2: what is on the page, and what each thing is.
   const analysis = analyseContent({ context, ops, resources, matrix: IDENTITY, clipBox: null, caches, seenForms: done.forms });
   assignRoles(analysis.records, box);
+
+  // Scanned and photographed pages: clean up their pictures (scan.js).
+  const warnings = [];
+  const pictures = scanPictures(analysis.records, box);
+  for (const picture of pictures) treatScanPicture({ context, picture, options, greySpaces, scanState, warnings });
 
   const decisions = new Map();
   const counts = {};
@@ -209,12 +229,77 @@ function convertPage({ context, pageNode, options, caches, greySpaces, done, pal
     replaceStreamData(context, form.ref, form.stream, serialize(formOps));
   }
 
-  const warnings = [];
   for (const font of analysis.type3Fonts) convertColouredGlyphs({ context, font, caches, greySpaces, done });
   if (analysis.records.some((record) => record.softMask)) {
     warnings.push({ code: 'soft-mask', message: 'Uses soft masks (fades); they were kept as they are.' });
   }
-  return { counts, warnings };
+  return { counts, warnings, kind: pictures.length > 0 ? 'scan' : 'digital' };
+}
+
+// ---------------------------------------------------------------- scanned pages
+
+// The picture is decoded and cleaned up (shadows and paper tint removed):
+// B&W replaces it with a crisp 1-bit image, Greyscale with an 8-bit grey one
+// whose ink is darker and paper whiter. A picture that can't be decoded only
+// gets the "levels" curve through its colour space. Pictures that are
+// already black and white (CCITT, JBIG2, 1-bit) are left.
+function treatScanPicture({ context, picture, options, greySpaces, scanState, warnings }) {
+  const id = picture.ref.toString();
+  if (scanState.done.has(id)) return;
+  scanState.done.add(id);
+  const stream = context.lookup(picture.ref);
+  const plain = scanState.originals.get(id);
+  if (!(stream instanceof PDFStream) || !plain) return;
+  const filter = getName(context, stream, 'Filter');
+  const bits = stream.dict.get(PDFName.of('BitsPerComponent'))?.asNumber?.();
+  if (filter === 'CCITTFaxDecode' || filter === 'JBIG2Decode' || bits === 1) return;
+
+  const image = decodePicture(context, picture.ref, stream, plain, scanState.cache);
+  if (image) {
+    const dpi = dpiOf(picture, image);
+    if (options.preset === 'photocopy') replaceWithBitmap(context, picture.ref, stream, cleanScan(image, dpi, options.scanDarkness));
+    else replaceWithGrey(context, picture.ref, stream, cleanScanGrey(image, dpi, options.scanDarkness));
+    scanState.cleaned += 1;
+    return;
+  }
+  warnings.push({ code: 'scan-not-cleaned', message: 'A scanned picture is in a format BW Print can’t clean up yet (for example JPEG 2000), so it was only darkened.' });
+  const replacement = greySpaces.forSpace(plain, undefined, levelsTone(options.scanDarkness));
+  if (replacement) stream.dict.set(PDFName.of('ColorSpace'), replacement);
+}
+
+// Decoding is the slow part; the app's worker keeps decoded pictures of the
+// file being edited (hooks.cache), so moving the slider is quick.
+function decodePicture(context, ref, stream, plain, cache) {
+  const key = `${ref.toString()}|${stream.contents?.length ?? 0}`;
+  if (cache?.images.has(key)) return cache.images.get(key);
+  const image = decodeImageLuma(context, stream, plain);
+  if (image && cache && cache.bytes + image.luma.length <= SCAN.cacheBudget) {
+    cache.images.set(key, image);
+    cache.bytes += image.luma.length;
+  }
+  return image;
+}
+
+// Puts a cleaned picture in place of the original, under the same
+// reference, so the page draws it at exactly the same place and size.
+function replacePicture(context, ref, stream, data, dictionary) {
+  const replacement = context.flateStream(data, { Type: 'XObject', Subtype: 'Image', ColorSpace: 'DeviceGray', ...dictionary });
+  const softMask = stream.dict.get(PDFName.of('SMask'));
+  if (softMask) replacement.dict.set(PDFName.of('SMask'), softMask);
+  context.assign(ref, replacement);
+}
+
+function replaceWithBitmap(context, ref, stream, cleaned) {
+  replacePicture(context, ref, stream, cleaned.bits, {
+    Width: cleaned.width, Height: cleaned.height, BitsPerComponent: 1, Interpolate: false,
+  });
+}
+
+function replaceWithGrey(context, ref, stream, cleaned) {
+  replacePicture(context, ref, stream, pngUpRows(cleaned.grey, cleaned.width, cleaned.height), {
+    Width: cleaned.width, Height: cleaned.height, BitsPerComponent: 8,
+    DecodeParms: { Predictor: 12, Colors: 1, BitsPerComponent: 8, Columns: cleaned.width },
+  });
 }
 
 // The painting operator behind a record key such as "page#12" or "form:5 0#3".

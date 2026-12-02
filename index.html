@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>BW Print</title>
-  <meta name="description" content="Turns colourful teaching PDFs into black-and-white versions for a monochrome laser printer. Works offline; nothing is uploaded.">
+  <meta name="description" content="Turns colourful and scanned PDFs into crisp black-and-white versions for a laser printer. Works offline; nothing is uploaded.">
   <meta name="theme-color" content="#1f2a37">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,45 +17,109 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="app-header">
-    <h1>BW Print</h1>
-    <p class="tagline">Colourful PDFs in, black-and-white PDFs out. Everything stays on this device.</p>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="28" height="28">
+      <h1>BW Print</h1>
+    </div>
+    <p class="tagline">Colourful or scanned PDFs in, crisp black-and-white PDFs out. Everything stays on this device.</p>
+    <div class="topbar-actions">
+      <button type="button" id="install-button" class="button quiet" hidden>Install app</button>
+      <button type="button" id="details-button" class="button quiet" disabled>Details</button>
+      <label class="button primary choose-button">
+        Choose PDFs
+        <input type="file" id="file-input" class="visually-hidden" accept="application/pdf,.pdf" multiple>
+      </label>
+    </div>
   </header>
 
-  <main class="app-main">
+  <div class="notices">
     <div id="update-banner" class="banner" hidden>
       <button type="button" class="banner-button" id="update-button">Update ready, tap to reload</button>
       <p class="banner-note" id="update-note" hidden>The update waits until the conversion has finished.</p>
     </div>
-
     <aside id="install-tip" class="tip" hidden>
       <p><strong>Install BW Print:</strong> tap the Share button <span aria-hidden="true">(□↑)</span>, then
         <em>Add to Home Screen</em>. The app only keeps working offline reliably once it is installed.</p>
       <button type="button" class="link-button" id="install-tip-dismiss">Got it</button>
     </aside>
+  </div>
 
-    <section class="files" aria-labelledby="files-heading">
-      <h2 id="files-heading" class="visually-hidden">Files</h2>
-      <p id="empty-state" class="empty-state">Choose one or more PDFs to start. They are converted one at a time.</p>
+  <div id="workspace" class="workspace">
+    <aside id="sidebar" class="sidebar" aria-labelledby="files-heading" hidden>
+      <div class="sidebar-head">
+        <h2 id="files-heading">Files</h2>
+        <button type="button" id="cancel-button" class="button quiet small" hidden>Cancel</button>
+      </div>
       <ul id="file-list" class="file-list"></ul>
-    </section>
+    </aside>
 
-    <details id="settings" class="settings">
-      <summary>Settings</summary>
-      <form id="settings-form" class="settings-form">
+    <main id="stage" class="stage">
+      <section id="empty-state" class="empty-state" aria-label="Start">
+        <div class="drop-target">
+          <p class="drop-title">Drop PDFs here</p>
+          <p>Lesson PDFs, or pages scanned or photographed from a book: BW Print makes them ready for a black-and-white printer.</p>
+          <label class="button primary" for="file-input">Choose PDFs</label>
+        </div>
+      </section>
+
+      <section id="viewer" class="viewer" aria-label="Preview" hidden>
+        <div id="page-frame" class="page-frame">
+          <div id="page-overlay" class="page-overlay" role="status" aria-live="polite" hidden></div>
+        </div>
+        <div class="viewer-foot">
+          <div class="pager">
+            <button type="button" id="previous-page" class="button round" aria-label="Previous page">‹</button>
+            <span id="page-label" class="page-label" aria-live="polite">–</span>
+            <button type="button" id="next-page" class="button round" aria-label="Next page">›</button>
+          </div>
+          <p id="viewer-note" class="viewer-note" hidden></p>
+          <p id="viewer-warning" class="viewer-warning" hidden>
+            Some checks failed: <button type="button" class="link-button" id="warning-details">see Details</button>
+          </p>
+          <div id="viewer-problem" class="viewer-problem" hidden>
+            <p id="problem-text"></p>
+            <button type="button" id="problem-retry" class="button small">Convert again</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer class="bottombar">
+    <div class="filters" role="group" aria-label="Filter">
+      <button type="button" class="filter" data-filter="original" aria-pressed="false">Original</button>
+      <button type="button" class="filter" data-filter="bw" aria-pressed="true">B&amp;W</button>
+      <button type="button" class="filter" data-filter="greyscale" aria-pressed="false">Greyscale</button>
+    </div>
+    <label class="darkness" title="For scanned and photographed pages">
+      <span class="darkness-end">Lighter</span>
+      <input type="range" id="darkness" name="scanDarkness" min="0" max="1" step="0.05" aria-describedby="darkness-hint">
+      <span class="darkness-end">Darker</span>
+      <span id="darkness-hint" class="visually-hidden">Makes the ink of scanned and photographed pages lighter or darker.</span>
+    </label>
+    <div class="save-buttons">
+      <button type="button" id="save-button" class="button primary" disabled>Save</button>
+      <button type="button" id="save-all-button" class="button" hidden>Save all</button>
+    </div>
+  </footer>
+
+  <dialog id="details" class="details" aria-labelledby="details-title">
+    <div class="details-body">
+      <div class="details-head">
+        <h2 id="details-title">Details</h2>
+        <button type="button" id="details-close" class="button quiet round" aria-label="Close">×</button>
+      </div>
+      <div id="details-report" class="details-report"></div>
+      <form id="details-form" class="details-form">
+        <h3>Settings</h3>
         <label class="field">
-          <span class="field-label">Preset</span>
-          <select name="preset">
-            <option value="photocopy">Photocopy-safe (recommended)</option>
-            <option value="greyscale">Greyscale only</option>
+          <span class="field-label">Emphasis for coloured headings and highlights</span>
+          <select name="emphasis">
+            <option value="bold">Bold</option>
+            <option value="underline">Underline</option>
+            <option value="off">Off</option>
           </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Darkest grey for light text <small>(Greyscale only)</small></span>
-          <span class="field-row">
-            <input type="range" name="textDarkness" min="0.6" max="1" step="0.05">
-            <output name="textDarknessValue"></output>
-          </span>
         </label>
         <label class="field">
           <span class="field-label">Thinnest line</span>
@@ -65,41 +129,21 @@
           </span>
         </label>
         <label class="field">
-          <span class="field-label">Emphasis for text that was coloured</span>
-          <select name="emphasis">
-            <option value="bold">Bold</option>
-            <option value="underline">Underline</option>
-            <option value="off">Off</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Image contrast</span>
+          <span class="field-label">Photo contrast <small>(pictures in lesson pages)</small></span>
           <span class="field-row">
             <input type="range" name="imageContrast" min="0" max="1" step="0.1">
             <output name="imageContrastValue"></output>
           </span>
         </label>
-        <label class="field">
-          <span class="field-label">Resolution for pages drawn as images</span>
-          <select name="fallbackDpi">
-            <option value="150">150 dpi</option>
-            <option value="200">200 dpi</option>
-            <option value="300">300 dpi</option>
-          </select>
+        <label class="check">
+          <input type="checkbox" name="photocopy">
+          Preview as a photocopy (pure black and white)
         </label>
-        <p class="settings-note">Settings apply to the next conversion. Use <em>Convert again</em> for files that are already done.</p>
-        <button type="button" class="link-button" id="settings-reset">Reset to defaults</button>
+        <button type="button" id="details-reset" class="link-button">Reset settings to defaults</button>
       </form>
-    </details>
-  </main>
+    </div>
+  </dialog>
 
-  <footer class="action-bar">
-    <button type="button" id="cancel-button" class="button secondary" hidden>Cancel</button>
-    <button type="button" id="zip-button" class="button secondary" hidden>All as .zip</button>
-    <label class="button primary choose-button">
-      Choose PDFs
-      <input type="file" id="file-input" class="visually-hidden" accept="application/pdf,.pdf" multiple>
-    </label>
-  </footer>
+  <div id="drop-overlay" class="drop-overlay" hidden><p>Drop PDFs to add them</p></div>
 </body>
 </html>

@@ -1,8 +1,11 @@
 // js/ui/format.js
 //
-// Small pure helpers for text the app shows: file sizes, output file names
-// and status lines. "Pure" means they only compute a result from their
+// Small pure helpers for text the app shows: file sizes, output file names,
+// status lines and notes. "Pure" means they only compute a result from their
 // arguments (no page, no storage), so the Node tests can check them directly.
+
+const VARIANT_NAMES = { bw: 'B&W', greyscale: 'Greyscale' };
+const FILE_SUFFIX = { bw: 'BW', greyscale: 'Greyscale' };
 
 // 1234567 -> "1.2 MB"
 export function formatSize(bytes) {
@@ -11,13 +14,13 @@ export function formatSize(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// "Lesson 3.pdf" -> "Lesson 3_BW.pdf"
-export function outputName(name) {
+// "Lesson 3.pdf" -> "Lesson 3_BW.pdf" (or "Lesson 3_Greyscale.pdf")
+export function outputName(name, variant = 'bw') {
   const base = name.replace(/\.pdf$/i, '') || 'document';
-  return `${base}_BW.pdf`;
+  return `${base}_${FILE_SUFFIX[variant] ?? 'BW'}.pdf`;
 }
 
-// Name for "All as .zip": bw-print-20261202-0915.zip (local time).
+// Name for "Save all": bw-print-20261202-0915.zip (local time).
 export function zipName(date = new Date()) {
   const two = (number) => String(number).padStart(2, '0');
   const day = `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}`;
@@ -36,35 +39,52 @@ export function uniqueNames(names) {
   });
 }
 
-// What the file list says about a file, from its status.
-export function statusText(entry) {
-  switch (entry.status) {
+function pages(count) {
+  return `${count} page${count === 1 ? '' : 's'}`;
+}
+
+// One short line about a variant: what it is doing, or how it ended.
+// `fresh` says whether its last result matches the current settings.
+export function variantStatusText(state, variant, fresh) {
+  const name = VARIANT_NAMES[variant] ?? '';
+  switch (state.status) {
     case 'waiting':
-      return 'Waiting';
+      return state.bytes ? `${name}: out of date` : `${name}: waiting`;
     case 'reading':
-      return 'Reading the file…';
+      return `${name}: reading the file…`;
     case 'converting': {
-      const { page, pageCount } = entry.progress ?? {};
-      if (!pageCount) return 'Converting…';
-      return `Converting page ${Math.min(page + 1, pageCount)} of ${pageCount}`;
+      const { page, pageCount } = state.progress ?? {};
+      const verb = state.bytes ? 'Updating' : 'Making';
+      if (!pageCount) return `${verb} ${name}…`;
+      return `${verb} ${name}: page ${Math.min(page + 1, pageCount)} of ${pageCount}`;
     }
     case 'checking':
-      return 'Checking the text…';
+      return `${name}: checking the text…`;
     case 'done':
-      return entry.report ? doneText(entry.report) : 'Done';
+      if (!fresh) return `${name}: out of date`;
+      return checksFailed(state.report) ? `${name}: done, but some checks failed` : `${name}: done (${pages(state.report?.pageCount ?? 0)})`;
     case 'cancelled':
-      return 'Cancelled';
+      return `${name}: cancelled`;
     case 'error':
-      return errorText(entry.error);
+      return errorText(state.error);
     default:
       return '';
   }
 }
 
-function doneText(report) {
-  const pages = `${report.pageCount} page${report.pageCount === 1 ? '' : 's'}`;
-  const problems = !report.checks.audit.ok || report.checks.text.ok === false || !report.checks.structure.ok;
-  return problems ? `Done (${pages}), but some checks failed: see the report` : `Done (${pages})`;
+// True when any check in the report failed.
+export function checksFailed(report) {
+  if (!report) return false;
+  const { structure, text, audit } = report.checks;
+  return !structure.ok || !audit.ok || text.ok === false;
+}
+
+// The note under the preview about scanned pages, or null.
+export function scanNote(report, variant) {
+  const count = report?.scan?.pages ?? 0;
+  if (count === 0) return null;
+  const scanned = `${count} scanned page${count === 1 ? '' : 's'}`;
+  return variant === 'bw' ? `${scanned} made crisp black and white` : `${scanned} in greyscale`;
 }
 
 // Plain-English messages for the engine's error codes.

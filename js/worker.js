@@ -5,25 +5,43 @@
 // (scrolling, the Cancel button) while the engine works. The page and the
 // worker talk only by messages:
 //
-//   page -> worker  { type: 'convert', id, bytes (ArrayBuffer), settings }
+//   page -> worker  { type: 'convert', id, bytes (ArrayBuffer), settings, fileKey }
+//                   { type: 'cancel', id }   stop between two pages
 //   worker -> page  { type: 'progress', id, page, pageCount }
 //                   { type: 'done', id, bytes (Uint8Array), report }
-//                   { type: 'error', id, code, message }
+//                   { type: 'error', id, code, message }   code 'cancelled' after a cancel
 //
-// To cancel, the page simply stops this worker (worker.terminate()) and
-// starts a fresh one, so the engine needs no cancel logic of its own here.
+// Scanned pages take time to decode, so the worker keeps a cache for the file
+// it worked on last (fileKey). Moving the Lighter/Darker slider then only
+// redoes the cheap last step. A different file starts a new cache, so the
+// memory of the previous one can be freed.
 
-import { convert } from './engine/index.js';
+import { convert, createScanCache } from './engine/index.js';
+
+let cacheFile = null;
+let cache = null;
+const cancelled = new Set();
 
 self.addEventListener('message', (event) => {
   const message = event.data;
   if (message?.type === 'convert') runConversion(message);
+  else if (message?.type === 'cancel') cancelled.add(message.id);
 });
 
-async function runConversion({ id, bytes, settings }) {
+function cacheFor(fileKey) {
+  if (fileKey !== cacheFile || !cache) {
+    cacheFile = fileKey;
+    cache = createScanCache();
+  }
+  return cache;
+}
+
+async function runConversion({ id, bytes, settings, fileKey }) {
   try {
     const result = await convert(new Uint8Array(bytes), settings, {
       onProgress: ({ page, pageCount }) => self.postMessage({ type: 'progress', id, page, pageCount }),
+      isCancelled: () => cancelled.has(id),
+      cache: cacheFor(fileKey),
     });
     const output = exactCopy(result.bytes);
     // Listing output.buffer "transfers" it: the page receives the memory
@@ -36,6 +54,8 @@ async function runConversion({ id, bytes, settings }) {
       code: error?.code ?? 'internal',
       message: error?.message ?? String(error),
     });
+  } finally {
+    cancelled.delete(id);
   }
 }
 

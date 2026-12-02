@@ -25,6 +25,21 @@ export function contrastCurve(level, strength) {
 
 const luma = ([red, green, blue]) => 0.299 * red + 0.587 * green + 0.114 * blue;
 
+// Tone curves: how a picture's brightness (0 black .. 1 white) is changed.
+// Photos get the gentle S-curve; scanned pages get "levels": everything
+// darker than `black` becomes black and everything lighter than `white`
+// becomes white, so grey ink gets darker and off-white paper turns white.
+export function photoTone(strength) {
+  return { key: `photo${Math.round(strength * 100)}`, apply: (level) => contrastCurve(level, strength) };
+}
+
+export function levelsTone(darkness) {
+  const amount = clamp01(darkness);
+  const black = 0.15 + 0.25 * amount; // 0.15 (lighter) .. 0.40 (darker)
+  const white = 0.92 - 0.12 * amount; // 0.92 (lighter) .. 0.80 (darker)
+  return { key: `levels${Math.round(amount * 100)}`, apply: (level) => clamp01((level - black) / (white - black)) };
+}
+
 // Grid sizes for the lookup tables: fine enough that the curve looks smooth.
 const GRID = { 1: 256, 3: 17, 4: 9 };
 
@@ -32,16 +47,18 @@ const GRID = { 1: 256, 3: 17, 4: 9 };
 export class GreySpaces {
   constructor(context, strength) {
     this.context = context;
-    this.strength = strength;
+    this.photo = photoTone(strength);
     this.cache = new Map();
   }
 
   // A colour space for `components` input numbers whose meaning is given by
-  // `toRgb(values in 0..1)`. Returns a reference to an array object.
-  forComponents(cacheKey, components, toRgb) {
-    if (this.cache.has(cacheKey)) return this.cache.get(cacheKey);
+  // `toRgb(values in 0..1)`, with the `tone` curve applied to the grey.
+  // Returns a reference to an array object.
+  forComponents(cacheKey, components, toRgb, tone = this.photo) {
+    const key = cacheKey ? `${cacheKey}|${tone.key}` : null;
+    if (key && this.cache.has(key)) return this.cache.get(key);
     const size = GRID[components] ?? 5;
-    const samples = sampleGrid(components, size, (inputs) => contrastCurve(luma(toRgb(inputs)), this.strength));
+    const samples = sampleGrid(components, size, (inputs) => tone.apply(luma(toRgb(inputs))));
     const functionStream = this.context.flateStream(samples, {
       FunctionType: 0,
       Domain: new Array(components).fill([0, 1]).flat(),
@@ -59,38 +76,39 @@ export class GreySpaces {
         functionRef,
       ]);
     const ref = this.context.register(space);
-    this.cache.set(cacheKey, ref);
+    if (key) this.cache.set(key, ref);
     return ref;
   }
 
   // The grey replacement for a colour space given as a plain value, or null
   // when it can't be replaced safely. Indexed spaces get a grey palette.
-  forSpace(plainSpace, lookupNamed) {
+  forSpace(plainSpace, lookupNamed, tone = this.photo) {
     const space = makeColourSpace(plainSpace, lookupNamed);
     switch (space.family) {
       case 'DeviceGray':
-        return this.strength > 0 ? this.forComponents('gray', 1, ([grey]) => [grey, grey, grey]) : null;
+        if (tone.key === 'photo0') return null; // plain grey and no curve: nothing to change
+        return this.forComponents('gray', 1, ([grey]) => [grey, grey, grey], tone);
       case 'DeviceRGB':
-        return this.forComponents('rgb', 3, (values) => values);
+        return this.forComponents('rgb', 3, (values) => values, tone);
       case 'DeviceCMYK':
-        return this.forComponents('cmyk', 4, (values) => space.toRgb(values));
+        return this.forComponents('cmyk', 4, (values) => space.toRgb(values), tone);
       case 'Indexed':
-        return this.greyIndexed(space);
+        return this.greyIndexed(space, tone);
       case 'Separation':
-        return space.invisible ? null : this.forComponents(null, 1, (values) => space.toRgb(values));
+        return space.invisible ? null : this.forComponents(null, 1, (values) => space.toRgb(values), tone);
       case 'DeviceN':
         if (space.invisible || space.components > 4) return null;
-        return this.forComponents(null, space.components, (values) => space.toRgb(values));
+        return this.forComponents(null, space.components, (values) => space.toRgb(values), tone);
       default:
         return null; // Lab and anything unusual: left as it is, the report says so
     }
   }
 
-  greyIndexed(space) {
+  greyIndexed(space, tone = this.photo) {
     const count = space.highest + 1;
     const greys = new Uint8Array(count);
     for (let index = 0; index < count; index += 1) {
-      greys[index] = Math.round(contrastCurve(luma(space.toRgb([index])), this.strength) * 255);
+      greys[index] = Math.round(tone.apply(luma(space.toRgb([index]))) * 255);
     }
     const hex = Array.from(greys, (value) => value.toString(16).padStart(2, '0')).join('');
     return this.context.obj([PDFName.of('Indexed'), PDFName.of('DeviceGray'), space.highest, PDFHexString.of(hex)]);
@@ -141,7 +159,7 @@ function collectMaskImages(context, objects) {
 export function convertImages(context, greySpaces) {
   const objects = context.enumerateIndirectObjects();
   const masks = collectMaskImages(context, objects);
-  const result = { converted: 0, colour: 0, unchanged: 0, skipped: [] };
+  const result = { converted: 0, colour: 0, unchanged: 0, skipped: [], originalSpaces: new Map() };
   const converted = new Set();
 
   for (const [ref, object] of objects) {
@@ -155,6 +173,7 @@ export function convertImages(context, greySpaces) {
       continue;
     }
     const plain = toPlain(context, rawSpace);
+    result.originalSpaces.set(ref.toString(), plain);
     const family = familyOf(plain);
     if (family === 'Lab' || (family === 'Indexed' && hasLabBase(plain))) {
       result.skipped.push(ref.toString());

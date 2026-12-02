@@ -133,14 +133,16 @@ function textDecision(record, settings) {
   return decision;
 }
 
-// Text that lost its colour (a coloured heading, a highlighted word) gets
-// emphasis instead, in the Photocopy-safe preset. Type 3 fonts ignore the
-// rendering mode (PDF spec), so they are underlined instead of made bold.
+// A coloured heading or a highlighted word loses its colour, so it gets
+// emphasis instead (Photocopy-safe preset only). Coloured body text does not:
+// colour-coding that runs through a page (IPA, translations) would turn into
+// underlines everywhere. Type 3 fonts ignore the rendering mode (PDF spec),
+// so they are underlined instead of made bold.
 function emphasisFor(record, settings) {
   if (settings.preset === 'greyscale' || settings.emphasis === 'off' || !record.fill?.originalRgb) return null;
-  const wasColoured = !isGrey(record.fill.originalRgb);
+  const colouredHeading = record.isHeading && !isGrey(record.fill.originalRgb);
   const highlighted = record.backdrop?.role === 'highlight';
-  if (!wasColoured && !highlighted) return null;
+  if (!colouredHeading && !highlighted) return null;
   if (settings.emphasis === 'underline' || record.isType3 || record.renderMode !== 0) return 'underline';
   return 'bold';
 }

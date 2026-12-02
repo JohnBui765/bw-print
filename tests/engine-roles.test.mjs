@@ -129,3 +129,17 @@ test('text rules: photocopy makes all text black; greyscale lifts light text to 
   const greyscale = { ...DEFAULT_SETTINGS, preset: 'greyscale' };
   assert.ok(Math.abs(decide(light, greyscale).fill - 0.3) < 1e-6);
 });
+
+test('emphasis goes to coloured headings and highlighted words, not coloured body text', () => {
+  const body = [0, 1, 2, 3, 4].map((index) => text(40, 600 - index * 14, 300, 11));
+  const colouredBody = text(40, 520, 200, 11, [0.1, 0.5, 0.4]); // like IPA or a translation
+  const colouredHeading = text(40, 700, 200, 18, [0.85, 0.3, 0.1]);
+  const highlight = rect([1, 0.9, 0.2], 38, 476, 64, 15);
+  const highlighted = text(40, 480, 60, 11);
+  assignRoles([...body, colouredBody, colouredHeading, highlight, highlighted], PAGE);
+  const settings = { ...DEFAULT_SETTINGS, emphasis: 'bold' };
+  assert.equal(decide(colouredBody, settings).renderMode, undefined, 'no emphasis for coloured body text');
+  assert.equal(decide(colouredHeading, settings).renderMode, 2, 'coloured heading is bold');
+  assert.equal(decide(highlighted, settings).renderMode, 2, 'highlighted word is bold');
+  assert.equal(decide(colouredHeading, { ...settings, emphasis: 'off' }).renderMode, undefined);
+});

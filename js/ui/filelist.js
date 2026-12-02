@@ -1,117 +1,69 @@
 // js/ui/filelist.js
 //
-// The list of chosen files. Each file gets a card showing its name, size,
-// status and progress, plus buttons that depend on the status (Save,
-// Details, Convert again, Remove). "Details" opens the preview and the
-// report; closing it frees the preview's memory.
-//
-// The list only draws: what the buttons do is decided by the handlers that
-// js/app.js passes in.
+// The list of chosen files: a sidebar on a laptop, a scrolling row on a
+// phone. Each file shows its name and what is happening to the version on
+// screen (B&W or Greyscale). Tapping a file shows it; "Convert again"
+// appears after a failure or Cancel; × removes the file.
+// Items are updated in place (not rebuilt), so keyboard focus is kept.
 
 import { el } from './dom.js';
-import { formatSize, statusText } from './format.js';
-import { Preview } from './preview.js';
-import { renderReport } from './report.js';
+import { variantStatusText } from './format.js';
+import { isFresh, variantFor } from './schedule.js';
 
-export class FileListView {
-  #cards = new Map(); // entry.id -> { card, status, progress, actions, body, preview }
+export class FileList {
+  #items = new Map(); // entry id -> { item, select, name, status, retry }
 
-  // handlers: { onSave(entry, how), onConvertAgain(entry), onRemove(entry),
-  //             getInputBytes(entry), shareAvailable }
-  constructor(list, emptyState, handlers) {
+  // list: the <ul>. onSelect(entry), onRemove(entry), onRetry(entry).
+  constructor(list, { onSelect, onRemove, onRetry }) {
     this.list = list;
-    this.emptyState = emptyState;
-    this.handlers = handlers;
+    this.onSelect = onSelect;
+    this.onRemove = onRemove;
+    this.onRetry = onRetry;
   }
 
-  add(entry) {
-    const name = el('div', { class: 'file-name' }, entry.name);
-    const status = el('div', { class: 'file-status', role: 'status' });
-    const progress = el('progress', { max: 1, value: 0, hidden: true });
-    const actions = el('div', { class: 'file-actions' });
-    const body = el('div', { class: 'file-body', hidden: true });
-    const card = el('li', { class: 'file', 'data-id': entry.id },
-      el('div', { class: 'file-head' }, name, status, progress), actions, body);
-    this.#cards.set(entry.id, { card, status, progress, actions, body, preview: null, shownStatus: null });
-    this.list.append(card);
-    this.emptyState.hidden = true;
-    this.update(entry);
-  }
-
-  update(entry) {
-    const view = this.#cards.get(entry.id);
-    if (!view) return; // removed while it was converting
-    view.card.dataset.status = entry.status;
-    view.status.textContent = `${formatSize(entry.size)} · ${statusText(entry)}`;
-    showProgress(view.progress, entry);
-    if (view.shownStatus !== entry.status) {
-      view.shownStatus = entry.status;
-      this.#showActions(view, entry);
-      if (entry.status !== 'done') this.#closeBody(view);
-    }
-  }
-
-  remove(entry) {
-    const view = this.#cards.get(entry.id);
-    if (!view) return;
-    this.#closeBody(view);
-    view.card.remove();
-    this.#cards.delete(entry.id);
-    this.emptyState.hidden = this.#cards.size > 0;
-  }
-
-  #showActions(view, entry) {
-    const { onSave, onConvertAgain, onRemove, shareAvailable } = this.handlers;
-    const button = (label, onclick, kind = 'secondary') =>
-      el('button', { type: 'button', class: `button small ${kind}`, onclick }, label);
-
-    const buttons = [];
-    if (entry.status === 'done') {
-      if (shareAvailable) {
-        buttons.push(button('Save or print…', () => onSave(entry, 'share'), 'primary'));
-        buttons.push(button('Download', () => onSave(entry, 'download')));
-      } else {
-        buttons.push(button('Download', () => onSave(entry, 'download'), 'primary'));
+  // Brings the list up to date. view: { currentId, filter, key }.
+  render(entries, view) {
+    const ids = new Set(entries.map((entry) => entry.id));
+    for (const [id, parts] of this.#items) {
+      if (!ids.has(id)) {
+        parts.item.remove();
+        this.#items.delete(id);
       }
-      buttons.push(button('Details', () => this.#toggleBody(view, entry)));
     }
-    if (entry.status === 'done' || entry.status === 'error' || entry.status === 'cancelled') {
-      buttons.push(button('Convert again', () => onConvertAgain(entry)));
+    for (const entry of entries) {
+      const parts = this.#items.get(entry.id) ?? this.#create(entry);
+      this.#update(parts, entry, view);
     }
-    buttons.push(button('Remove', () => onRemove(entry), 'quiet'));
-    view.actions.replaceChildren(...buttons);
   }
 
-  #toggleBody(view, entry) {
-    if (view.body.hidden) this.#openBody(view, entry);
-    else this.#closeBody(view);
+  #create(entry) {
+    const name = el('span', { class: 'file-name' }, entry.name);
+    const status = el('span', { class: 'file-status' });
+    const select = el('button', { type: 'button', class: 'file-select', onclick: () => this.onSelect(entry) }, name, status);
+    const retry = el('button', { type: 'button', class: 'file-retry', onclick: () => this.onRetry(entry) }, 'Convert again');
+    const remove = el('button', {
+      type: 'button',
+      class: 'file-remove',
+      'aria-label': `Remove ${entry.name}`,
+      title: 'Remove',
+      onclick: () => this.onRemove(entry),
+    }, '×');
+    const item = el('li', { class: 'file', 'data-id': entry.id }, select, retry, remove);
+    this.list.append(item);
+    const parts = { item, select, name, status, retry };
+    this.#items.set(entry.id, parts);
+    return parts;
   }
 
-  #openBody(view, entry) {
-    const preview = new Preview({
-      getInputBytes: () => this.handlers.getInputBytes(entry),
-      getOutputBytes: async () => entry.outputBytes,
-    });
-    view.preview = preview;
-    view.body.replaceChildren(preview.element, renderReport(entry.report));
-    view.body.hidden = false;
-    preview.open();
-  }
-
-  #closeBody(view) {
-    view.preview?.close();
-    view.preview = null;
-    view.body.hidden = true;
-    view.body.replaceChildren();
-  }
-}
-
-function showProgress(progress, entry) {
-  const pageCount = entry.progress?.pageCount ?? 0;
-  const converting = entry.status === 'converting' && pageCount > 0;
-  progress.hidden = !converting;
-  if (converting) {
-    progress.max = pageCount;
-    progress.value = entry.progress.page;
+  #update(parts, entry, { currentId, filter, key }) {
+    const variant = variantFor(filter) ?? 'bw';
+    const state = entry.variants[variant];
+    const fresh = isFresh(state, key);
+    const blocked = state.blockedKey === key;
+    parts.item.dataset.status = state.status;
+    parts.item.dataset.fresh = String(fresh);
+    parts.select.setAttribute('aria-current', entry.id === currentId ? 'true' : 'false');
+    parts.status.textContent = variantStatusText(state, variant, fresh);
+    parts.retry.hidden = !blocked;
   }
 }

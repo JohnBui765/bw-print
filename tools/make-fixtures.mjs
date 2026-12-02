@@ -9,6 +9,7 @@
 // The results are committed; regenerate them only when a fixture changes.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, PDFName, PDFHexString, StandardFonts } from '../vendor/pdf-lib/pdf-lib.esm.min.js';
@@ -455,6 +456,119 @@ async function chromeLesson(page, jpegBytes) {
   console.log(`  chrome-lesson.pdf (${bytes.length} bytes)`);
 }
 
+// ---------------------------------------------------------------- scans
+
+// Scanned and photographed pages: a reading passage rendered by Chromium,
+// then made to look like a flatbed scan (grey ink, off-white paper) or a
+// phone photo (a heavy shadow across one corner, warm paper). Each page also
+// gets an invisible OCR text layer, as scanner apps add, which the text check
+// must find unchanged. The passage is written for these tests.
+const PASSAGE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+  body { margin: 0; width: 875px; height: 1240px; background: white; font-family: serif; color: black; }
+  main { padding: 70px 80px; }
+  h1 { font-size: 34px; text-align: center; margin: 0 0 24px; }
+  p { font-size: 19px; line-height: 1.45; text-align: justify; margin: 0 0 16px; }
+  .label { font-family: sans-serif; font-weight: bold; float: left; margin-right: 12px; }
+</style></head><body><main>
+  <h1>Green roofs</h1>
+  <p><span class="label">A</span>Roofs covered with grass and small plants are now a common sight in many cities. They keep buildings cool in summer, hold back rain water after heavy storms and give birds and insects a place to live.</p>
+  <p><span class="label">B</span>Engineers say that a light layer of soil is enough for most plants. The roof must be strong, the water must drain away, and the plants must survive wind and sun without much care.</p>
+  <p><span class="label">C</span>Some schools now grow vegetables on their roofs. Students measure the temperature, record the rainfall and compare the results with the plain roofs nearby, which turns the roof into a science lesson.</p>
+  <p><span class="label">D</span>Critics point out that green roofs cost more to build. Supporters reply that the savings on energy and repairs pay back the cost within a few years.</p>
+</main></body></html>`;
+
+async function passagePixels(page) {
+  await page.setViewportSize({ width: 875, height: 1240 });
+  await page.setContent(PASSAGE_HTML, { waitUntil: 'load' });
+  const png = await page.screenshot({ type: 'png' });
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+// Turns the clean render into a "scan" in the browser and returns JPEG bytes.
+async function fakeScan(page, pngUrl, style) {
+  const dataUrl = await page.evaluate(async ({ pngUrl: url, style: kind }) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    const { data, width, height } = pixels;
+    let seed = 7;
+    const noise = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648 - 0.5) * 6; };
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = 4 * (y * width + x);
+        const ink = data[index] / 255; // 0 = black text, 1 = white paper
+        let light = 1;
+        let tint = [1, 1, 1];
+        let level;
+        if (kind === 'flatbed') {
+          level = 0.45 + 0.48 * ink; // grey ink, off-white paper
+        } else {
+          // A shadow growing towards the bottom-right corner, and warm paper.
+          const distance = Math.hypot(x / width - 1, y / height - 1);
+          light = 1 - 0.5 * Math.max(0, 1 - distance / 0.75);
+          tint = [1, 0.95, 0.84];
+          level = 0.25 + 0.7 * ink;
+        }
+        for (let channel = 0; channel < 3; channel += 1) {
+          data[index + channel] = Math.max(0, Math.min(255, 255 * level * light * tint[channel] + noise()));
+        }
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  }, { pngUrl, style });
+  return Uint8Array.from(Buffer.from(dataUrl.split(',')[1], 'base64'));
+}
+
+const A5 = [419.53, 595.28];
+const OCR_LAYER = [
+  'BT 3 Tr /F1 16 Tf 170 540 Td (Green roofs) Tj ET',
+  'BT 3 Tr /F1 9 Tf 50 505 Td (Roofs covered with grass and small plants are now a common sight in many cities.) Tj ET',
+].join('\n');
+
+async function scanPdf(name, jpegs) {
+  const { doc, fonts } = await newDocument();
+  for (const jpeg of jpegs) {
+    const image = await doc.embedJpg(jpeg);
+    addPage(doc, fonts, `q ${A5[0]} 0 0 ${A5[1]} 0 0 cm /Scan Do Q\n${OCR_LAYER}`, { XObject: { Scan: image.ref } }, A5);
+  }
+  await save(doc, name);
+}
+
+// A grey scan stored as Flate data with PNG "Up" predictors on every row:
+// dark bars stand in for lines of text, under a shadow that darkens the
+// right-hand side. It tests the predictor decoding and the shadow removal.
+async function flateScan() {
+  const width = 600;
+  const height = 850;
+  const raw = new Uint8Array(height * (width + 1));
+  let previous = new Uint8Array(width);
+  for (let y = 0; y < height; y += 1) {
+    const row = new Uint8Array(width);
+    for (let x = 0; x < width; x += 1) {
+      const paper = 235 - 110 * (x / width) ** 2; // the shadow
+      const isText = y > 80 && y < 780 && y % 40 < 14 && x > 60 && x < 540 && (x % 90) < 75;
+      row[x] = Math.round(isText ? paper * 0.45 : paper);
+    }
+    raw[y * (width + 1)] = 2; // PNG filter "Up"
+    for (let x = 0; x < width; x += 1) raw[y * (width + 1) + 1 + x] = (row[x] - previous[x]) & 0xff;
+    previous = row;
+  }
+  const { doc, fonts } = await newDocument();
+  const image = doc.context.register(doc.context.stream(deflateSync(raw), {
+    Type: 'XObject', Subtype: 'Image', Width: width, Height: height, ColorSpace: 'DeviceGray', BitsPerComponent: 8,
+    Filter: 'FlateDecode', DecodeParms: { Predictor: 12, Colors: 1, BitsPerComponent: 8, Columns: width },
+  }));
+  addPage(doc, fonts, `q ${A5[0]} 0 0 ${A5[1]} 0 0 cm /Scan Do Q`, { XObject: { Scan: image } }, A5);
+  await save(doc, 'scan-flate.pdf');
+}
+
 // ---------------------------------------------------------------- main
 
 mkdirSync(outFolder, { recursive: true });
@@ -471,4 +585,8 @@ await withChromium(async (page) => {
   await charts();
   await colourSpaces();
   await chromeLesson(page, jpeg);
+  const passage = await passagePixels(page);
+  await scanPdf('scan-flatbed.pdf', [await fakeScan(page, passage, 'flatbed')]);
+  await scanPdf('scan-photo.pdf', [await fakeScan(page, passage, 'photo')]);
+  await flateScan();
 });

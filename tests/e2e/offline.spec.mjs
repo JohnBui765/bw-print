@@ -33,19 +33,19 @@ test('installs, works offline, converts and saves, and spares other apps’ cach
   await expect(page.getByRole('heading', { name: 'BW Print' })).toBeVisible();
 
   await page.setInputFiles('#file-input', pdfFile('Lesson one.pdf', await makePdf()));
-  const card = page.locator('.file').first();
-  await expect(card).toHaveAttribute('data-status', 'done', { timeout: 45_000 });
-  await expect(card.locator('.file-status')).toContainText('Done');
+  const item = page.locator('.file').first();
+  await expect(item).toHaveAttribute('data-fresh', 'true', { timeout: 45_000 });
+  await expect(item.locator('.file-status')).toContainText('B&W: done');
+
+  // The preview (pdf.js) also works offline.
+  await expect(page.locator('#page-frame')).toHaveAttribute('data-drawn', 'bw', { timeout: 20_000 });
+  await expect(page.locator('#page-label')).toHaveText('1 of 1');
 
   const downloadPromise = page.waitForEvent('download');
-  await card.getByRole('button', { name: 'Download' }).click();
+  await page.locator('#save-button').click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('Lesson one_BW.pdf');
   const bytes = await downloadedBytes(download);
   expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-
-  // The preview (pdf.js) also works offline.
-  await card.getByRole('button', { name: 'Details' }).click();
-  await expect(card.locator('.page-label')).toHaveText('Page 1 of 1', { timeout: 20_000 });
   await context.setOffline(false);
 });
