@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BW Print</title>
+  <meta name="description" content="Turns colourful teaching PDFs into black-and-white versions for a monochrome laser printer. Works offline; nothing is uploaded.">
+  <meta name="theme-color" content="#1f2a37">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BW Print">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1>BW Print</h1>
+    <p class="tagline">Colourful PDFs in, black-and-white PDFs out. Everything stays on this device.</p>
+  </header>
+
+  <main class="app-main">
+    <div id="update-banner" class="banner" hidden>
+      <button type="button" class="banner-button" id="update-button">Update ready, tap to reload</button>
+      <p class="banner-note" id="update-note" hidden>The update waits until the conversion has finished.</p>
+    </div>
+
+    <aside id="install-tip" class="tip" hidden>
+      <p><strong>Install BW Print:</strong> tap the Share button <span aria-hidden="true">(□↑)</span>, then
+        <em>Add to Home Screen</em>. The app only keeps working offline reliably once it is installed.</p>
+      <button type="button" class="link-button" id="install-tip-dismiss">Got it</button>
+    </aside>
+
+    <section class="files" aria-labelledby="files-heading">
+      <h2 id="files-heading" class="visually-hidden">Files</h2>
+      <p id="empty-state" class="empty-state">Choose one or more PDFs to start. They are converted one at a time.</p>
+      <ul id="file-list" class="file-list"></ul>
+    </section>
+
+    <details id="settings" class="settings">
+      <summary>Settings</summary>
+      <form id="settings-form" class="settings-form">
+        <label class="field">
+          <span class="field-label">Preset</span>
+          <select name="preset">
+            <option value="photocopy">Photocopy-safe (recommended)</option>
+            <option value="greyscale">Greyscale only</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Darkest grey for light text <small>(Greyscale only)</small></span>
+          <span class="field-row">
+            <input type="range" name="textDarkness" min="0.6" max="1" step="0.05">
+            <output name="textDarknessValue"></output>
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-label">Thinnest line</span>
+          <span class="field-row">
+            <input type="number" name="minLineWidth" min="0.5" max="2" step="0.1" inputmode="decimal">
+            <span class="unit">pt</span>
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-label">Emphasis for text that was coloured</span>
+          <select name="emphasis">
+            <option value="bold">Bold</option>
+            <option value="underline">Underline</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Image contrast</span>
+          <span class="field-row">
+            <input type="range" name="imageContrast" min="0" max="1" step="0.1">
+            <output name="imageContrastValue"></output>
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-label">Resolution for pages drawn as images</span>
+          <select name="fallbackDpi">
+            <option value="150">150 dpi</option>
+            <option value="200">200 dpi</option>
+            <option value="300">300 dpi</option>
+          </select>
+        </label>
+        <p class="settings-note">Settings apply to the next conversion. Use <em>Convert again</em> for files that are already done.</p>
+        <button type="button" class="link-button" id="settings-reset">Reset to defaults</button>
+      </form>
+    </details>
+  </main>
+
+  <footer class="action-bar">
+    <button type="button" id="cancel-button" class="button secondary" hidden>Cancel</button>
+    <button type="button" id="zip-button" class="button secondary" hidden>All as .zip</button>
+    <label class="button primary choose-button">
+      Choose PDFs
+      <input type="file" id="file-input" class="visually-hidden" accept="application/pdf,.pdf" multiple>
+    </label>
+  </footer>
+</body>
+</html>

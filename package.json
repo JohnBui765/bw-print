@@ -1,0 +1,25 @@
+{
+  "name": "bw-print",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Offline PWA that turns colourful teaching PDFs into black-and-white versions for a monochrome laser printer.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "vendor": "node tools/vendor.mjs",
+    "precache": "node tools/precache.mjs",
+    "serve": "node tools/serve.mjs",
+    "fixtures": "node tools/make-fixtures.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "e2e": "playwright test",
+    "zip": "node tools/zip.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "fflate": "0.8.3",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
+  }
+}

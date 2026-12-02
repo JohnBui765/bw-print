@@ -1,0 +1,7 @@
+node_modules/
+release/
+fixtures/private/*
+!fixtures/private/.gitkeep
+test-results/
+playwright-report/
+.DS_Store
